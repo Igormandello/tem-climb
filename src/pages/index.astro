@@ -1,0 +1,573 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { fetchWeatherData } from '../lib/weather';
+import type { WeatherData } from '../lib/weather';
+
+let data: WeatherData | null = null;
+let error = false;
+
+try {
+  data = await fetchWeatherData();
+} catch (e) {
+  console.error('Failed to fetch weather data:', e);
+  error = true;
+}
+
+// Derived display values
+const verdictText = data ? (data.verdict === 'SIM' ? 'SIM.' : data.verdict === 'NÃO' ? 'NÃO.' : 'ÚMIDO.') : '---';
+const verdictSubtitle = data
+  ? (data.verdict === 'SIM' ? 'PEDRA SECA' : data.verdict === 'NÃO' ? 'ARENITO MOLHADO' : 'VERIFIQUE OS MODELOS')
+  : '---';
+const canvasBg = data
+  ? (data.verdict === 'SIM' ? 'var(--color-dry)' : data.verdict === 'NÃO' ? 'var(--color-wet)' : 'var(--color-warn)')
+  : 'var(--color-wet)';
+
+function buildBar(mm: number): { blocks: string; cls: string } {
+  if (mm <= 0) return { blocks: '░', cls: 'dry' };
+  const maxMm = 50;
+  const maxBlocks = 16;
+  const blocks = Math.max(1, Math.round((Math.min(mm, maxMm) / maxMm) * maxBlocks));
+  return { blocks: '█'.repeat(blocks), cls: 'wet' };
+}
+
+const total7days = data ? data.rainLog.reduce((a, d) => a + d.mm, 0) : 0;
+const totalRounded = Math.round(total7days * 10) / 10;
+const totalVerdict = totalRounded > 5 ? ' NÃO ESCALE.' : ' CONDIÇÃO OK.';
+---
+
+<Layout title="Iperocks Brutalista">
+
+  {error ? (
+    <!-- Error state -->
+    <div class="error-screen">
+      <span class="error-text">FALHA NOS DADOS.</span>
+      <p class="error-hint">Tente recarregar a página.</p>
+    </div>
+  ) : (
+    <div id="app">
+      <!-- ====== SCREEN 1: VERDICT ====== -->
+      <section id="screen-verdict" class="screen screen-verdict">
+        <div class="verdict-canvas" style={`background: ${canvasBg}`}>
+          <div class="verdict-content">
+            <h1 class="verdict-text">{verdictText}</h1>
+            <p class="verdict-subtitle">{verdictSubtitle}</p>
+          </div>
+        </div>
+
+        <footer class="verdict-footer">
+          <div class="footer-stats">
+            <span>Passado: {data?.past48hRain ?? '--'}mm (48h)</span>
+            <span>Futuro: {data?.next24hRain ?? '--'}mm (24h)</span>
+          </div>
+          <button class="nav-trigger" data-to="screen-terminal">
+            [+] DADOS CRUS
+          </button>
+        </footer>
+      </section>
+
+      <!-- ====== SCREEN 2: TERMINAL DATA ====== -->
+      <section id="screen-terminal" class="screen screen-terminal hidden">
+        <div class="terminal-container">
+          <header class="terminal-header">
+            <button class="back-btn" data-to="screen-verdict">&lt; MODELOS_METEOROLOGICOS /&gt;</button>
+            <p class="timestamp">ÚLTIMA ATUALIZAÇÃO: {data?.lastUpdated ?? '--:-- BRT'}</p>
+          </header>
+
+          <div class="data-grid">
+            <div class="grid-row grid-header">
+              <span class="grid-cell">MODELO</span>
+              <span class="grid-cell">CHUVA (24H)</span>
+              <span class="grid-cell">VENTO</span>
+              <span class="grid-cell">TEMP</span>
+            </div>
+            {data?.models.map(m => (
+              <div class="grid-row">
+                <span class="grid-cell">{m.name}</span>
+                <span class="grid-cell">{m.rain24h !== null ? `${m.rain24h.toFixed(1)}mm` : 'N/D'}</span>
+                <span class="grid-cell">{m.windSpeed !== null ? `${m.windSpeed.toFixed(0)}km/h` : 'N/D'}</span>
+                <span class="grid-cell">{m.temperature !== null ? `${m.temperature.toFixed(0)}°C` : 'N/D'}</span>
+              </div>
+            ))}
+          </div>
+
+          <div class="terminal-actions">
+            <button class="nav-trigger" data-to="screen-rainlog">[+] LOG DE CHUVA</button>
+            <button class="nav-trigger secondary" data-to="screen-manifesto">[+] MANIFESTO</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====== SCREEN 3: RAIN LOG ====== -->
+      <section id="screen-rainlog" class="screen screen-rainlog hidden">
+        <div class="rainlog-container">
+          <header class="terminal-header">
+            <button class="back-btn" data-to="screen-terminal">&lt; HISTORICO_CHUVA /&gt;</button>
+          </header>
+
+          <div class="rain-chart">
+            {data?.rainLog.map(day => {
+              const { blocks, cls } = buildBar(day.mm);
+              return (
+                <div class="chart-row">
+                  <span class="chart-label">{day.label}</span>
+                  <span class={`chart-bar ${cls}`}>{blocks}</span>
+                  <span class="chart-mm">{day.mm.toFixed(1)}mm</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div class="total-warning">
+            <span>ACÚMULO 7 DIAS: {totalRounded}mm.{totalVerdict}</span>
+          </div>
+
+          <div class="terminal-actions">
+            <button class="nav-trigger" data-to="screen-manifesto">[+] MANIFESTO</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====== SCREEN 4: MANIFESTO ====== -->
+      <section id="screen-manifesto" class="screen screen-manifesto hidden">
+        <div class="manifesto-container">
+          <header class="terminal-header">
+            <button class="back-btn" data-to="screen-rainlog">&lt; MANIFESTO /&gt;</button>
+          </header>
+
+          <h2 class="manifesto-title">O ARENITO QUEBRA.</h2>
+
+          <div class="manifesto-body">
+            <p class="manifesto-intro">
+              O arenito molhado perde até 50% de sua resistência. Cada presa
+              arrancada não cresce de volta. Você não é especial o suficiente
+              para arriscar a rocha.
+            </p>
+
+            <ul class="manifesto-rules">
+              <li>&gt; Nunca escale 48h após chuva.</li>
+              <li>&gt; Se o chão está úmido, a rocha também está.</li>
+              <li>&gt; Névoa e umidade danificam tanto quanto chuva.</li>
+              <li>&gt; Se estiver em dúvida, não suba.</li>
+              <li>&gt; Consulte este app. Confie nos dados.</li>
+              <li>&gt; Deixe o lugar melhor do que você encontrou.</li>
+              <li>&gt; Carregue seu lixo de volta. Sempre.</li>
+            </ul>
+
+            <div class="data-sources">
+              <p class="data-sources-title">// FONTES DE DADOS:</p>
+              <p>&gt; Open-Meteo (open-meteo.com) — modelos ECMWF, GFS, ICON</p>
+              <p>&gt; Coordenadas: Iperó, SP (-23.35, -47.69)</p>
+              <p>&gt; Limiar: &gt;5mm em 48h = MOLHADO</p>
+            </div>
+          </div>
+
+          <button class="manifesto-cta" data-to="screen-verdict">[ LI E ENTENDI ]</button>
+        </div>
+      </section>
+    </div>
+  )}
+
+</Layout>
+
+<style lang="scss">
+/* ============================
+   ERROR SCREEN
+   ============================ */
+.error-screen {
+  min-height: 100dvh;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-lg);
+}
+
+.error-text {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 8vw, 64px);
+  font-weight: 800;
+  color: var(--color-wet);
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.error-hint {
+  font-size: 14px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+/* ============================
+   SCREEN WRAPPER
+   ============================ */
+.hidden {
+  display: none !important;
+}
+
+.screen {
+  min-height: 100dvh;
+  width: 100%;
+}
+
+/* ============================
+   VERDICT SCREEN
+   ============================ */
+.screen-verdict {
+  display: flex;
+  flex-direction: column;
+}
+
+.verdict-canvas {
+  flex: 1;
+  min-height: 80dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.verdict-content {
+  text-align: center;
+  padding: var(--spacing-md);
+}
+
+.verdict-text {
+  font-family: var(--font-display);
+  font-size: clamp(80px, 22vw, 200px);
+  font-weight: 800;
+  color: #0A0A0A;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+}
+
+.verdict-subtitle {
+  font-family: var(--font-mono);
+  font-size: clamp(14px, 4vw, 20px);
+  font-weight: 700;
+  color: #0A0A0A;
+  text-transform: uppercase;
+  margin-top: var(--spacing-md);
+  letter-spacing: 0.1em;
+}
+
+.verdict-footer {
+  background: var(--color-bg);
+  padding: var(--spacing-md) var(--spacing-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  border-top: var(--border-thick);
+  min-height: 20dvh;
+  justify-content: center;
+}
+
+.footer-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--color-text);
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.nav-trigger {
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: var(--border-thick);
+  padding: var(--spacing-md) var(--spacing-lg);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: 100%;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  &.secondary {
+    border-color: var(--color-muted);
+    color: var(--color-muted);
+
+    &:hover {
+      background: var(--color-muted);
+      color: var(--color-bg);
+    }
+  }
+}
+
+/* ============================
+   TERMINAL DATA SCREEN
+   ============================ */
+.screen-terminal {
+  padding: var(--spacing-lg) var(--spacing-md);
+}
+
+.terminal-container {
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  min-height: 100dvh;
+  padding-bottom: var(--spacing-lg);
+}
+
+.terminal-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.back-btn {
+  background: transparent;
+  color: var(--color-text);
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-dry);
+  }
+}
+
+.timestamp {
+  font-size: 12px;
+  color: var(--color-muted);
+  text-transform: uppercase;
+}
+
+.data-grid {
+  border: var(--border-thin);
+  width: 100%;
+}
+
+.grid-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  height: 48px;
+  border-bottom: var(--border-thin);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &.grid-header {
+    background: var(--color-surface);
+
+    .grid-cell {
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--color-muted);
+    }
+  }
+}
+
+.grid-cell {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--spacing-sm);
+  font-size: 13px;
+  border-right: var(--border-thin);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:last-child {
+    border-right: none;
+  }
+}
+
+.terminal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  margin-top: auto;
+}
+
+/* ============================
+   RAIN LOG SCREEN
+   ============================ */
+.screen-rainlog {
+  padding: var(--spacing-lg) var(--spacing-md);
+}
+
+.rainlog-container {
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  min-height: 100dvh;
+  padding-bottom: var(--spacing-lg);
+}
+
+.rain-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chart-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-family: var(--font-mono);
+}
+
+.chart-label {
+  width: 32px;
+  color: var(--color-muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.chart-bar {
+  font-size: 16px;
+  letter-spacing: -2px;
+  flex-shrink: 0;
+  min-width: 12px;
+
+  &.wet { color: var(--color-wet); }
+  &.dry { color: var(--color-dry); }
+}
+
+.chart-mm {
+  font-size: 12px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.total-warning {
+  border: var(--border-thick);
+  padding: var(--spacing-md);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text);
+}
+
+/* ============================
+   MANIFESTO SCREEN
+   ============================ */
+.screen-manifesto {
+  padding: var(--spacing-lg) var(--spacing-md);
+}
+
+.manifesto-container {
+  max-width: 600px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  min-height: 100dvh;
+  padding-bottom: var(--spacing-lg);
+}
+
+.manifesto-title {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 8vw, 48px);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+  border-bottom: var(--border-thick);
+  padding-bottom: var(--spacing-md);
+}
+
+.manifesto-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.manifesto-intro {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--color-text);
+  text-align: justify;
+}
+
+.manifesto-rules {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+
+  li {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    color: var(--color-text);
+    padding: var(--spacing-sm) 0;
+    border-bottom: var(--border-thin);
+  }
+}
+
+.data-sources {
+  border: var(--border-thin);
+  padding: var(--spacing-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  p {
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+
+  .data-sources-title {
+    font-weight: 700;
+    color: var(--color-text);
+    margin-bottom: 4px;
+  }
+}
+
+.manifesto-cta {
+  background: var(--color-text);
+  color: var(--color-bg);
+  border: var(--border-thick);
+  height: 56px;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  margin-top: auto;
+
+  &:hover,
+  &:active {
+    background: var(--color-bg);
+    color: var(--color-text);
+  }
+}
+</style>
+
+<script>
+  // Navigation: all screens are in the DOM; toggle .hidden class
+  function showScreen(id: string) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+    document.getElementById(id)?.classList.remove('hidden');
+    window.scrollTo(0, 0);
+  }
+
+  document.addEventListener('click', (e) => {
+    const target = (e.target as HTMLElement).closest('[data-to]') as HTMLElement | null;
+    if (target) {
+      const dest = target.dataset.to;
+      if (dest) showScreen(dest);
+    }
+  });
+</script>
