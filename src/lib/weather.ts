@@ -2,6 +2,38 @@
 export const IPERO_LAT = -23.35;
 export const IPERO_LON = -47.69;
 
+// Fallback mock data used when the API is unreachable (e.g., offline builds)
+function getMockWeatherData(): WeatherData {
+  const DAY_LABELS_FULL = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+  const rainLog: DayRain[] = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const mm = [0, 12.4, 3.1, 0, 0, 1.8, 0][i] ?? 0;
+    return {
+      label: DAY_LABELS_FULL[d.getDay()] ?? '---',
+      mm,
+      date: d.toISOString().split('T')[0]!,
+    };
+  });
+
+  const now = new Date();
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+
+  return {
+    verdict: 'NÃO',
+    past48hRain: 15.5,
+    next24hRain: 0,
+    models: [
+      { name: 'ECMWF', rain24h: 0, windSpeed: 12, temperature: 24 },
+      { name: 'GFS', rain24h: 0.2, windSpeed: 10, temperature: 23 },
+      { name: 'ICON', rain24h: 0, windSpeed: 14, temperature: 25 },
+    ],
+    rainLog,
+    lastUpdated: `${hours}:${minutes} BRT (DADOS DEMO)`,
+  };
+}
+
 // Precipitation threshold for wet rock (mm in 48h)
 const WET_THRESHOLD_48H = 5;
 // Precipitation threshold for upcoming rain (mm in 24h)
@@ -42,6 +74,14 @@ function getDateStr(daysAgo: number): string {
 const DAY_LABELS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
 
 export async function fetchWeatherData(): Promise<WeatherData> {
+  try {
+    return await _fetchFromAPI();
+  } catch {
+    return getMockWeatherData();
+  }
+}
+
+async function _fetchFromAPI(): Promise<WeatherData> {
   const today = getTodayStr();
   const sevenDaysAgo = getDateStr(7);
 
@@ -129,7 +169,15 @@ export async function fetchWeatherData(): Promise<WeatherData> {
   }
 
   // Build models array
-  const extractModelDay = (data: any, dayIndex: number = 1): { rain: number | null; wind: number | null; temp: number | null } => {
+  interface OpenMeteoDaily {
+    daily?: {
+      time?: string[];
+      precipitation_sum?: (number | null)[];
+      wind_speed_10m_max?: (number | null)[];
+      temperature_2m_max?: (number | null)[];
+    };
+  }
+  const extractModelDay = (data: OpenMeteoDaily, dayIndex: number = 1): { rain: number | null; wind: number | null; temp: number | null } => {
     const rain = data.daily?.precipitation_sum?.[dayIndex] ?? null;
     const wind = data.daily?.wind_speed_10m_max?.[dayIndex] ?? null;
     const temp = data.daily?.temperature_2m_max?.[dayIndex] ?? null;
